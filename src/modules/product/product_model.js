@@ -11,8 +11,6 @@ const productSchema = new mongoose.Schema(
     price: { type: Number, required: true },
     // Available stock quantity
     stock: { type: Number, default: 0 },
-    // Reserved stock during order process
-    reservedStock: { type: Number, default: 0 },
     attributes: { type: mongoose.Schema.Types.Mixed, default: {} },
     // Optional field to track the creator of the product
     createdBy: { type: mongoose.Schema.Types.ObjectId, ref: "User" },

@@ -13,7 +13,7 @@ exports.protect = async (req, res, next) => {
     // Extract the token
     const token = authHeader.split(" ")[1];
     // Verify and decode the JWT 
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || "secret123");
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || "secret_123");
     // Find the user in the database based 
     req.user = await User.findById(decoded.id).select("-password");
     // If user not found, return an unauthorized response 
