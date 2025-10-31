@@ -4,17 +4,12 @@ const mongoose = require("mongoose");
 const orderItemSchema = new mongoose.Schema(
   {
     // Reference to the product
-    productId: {
-      type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true,
-    },
+    productId: { type: mongoose.Schema.Types.ObjectId, ref: "Product", required: true, },
     // Quantity of the product 
     quantity: { type: Number, required: true },
     // Price at the time of purchase
     priceAtPurchase: { type: Number, required: true },
-    attributes: {
-      type: mongoose.Schema.Types.Mixed,
-      default: {},
-    },
+    attributes: { type: mongoose.Schema.Types.Mixed, default: {}, },
   },
   // Disable _id for subdocuments
   { _id: false }

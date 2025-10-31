@@ -19,20 +19,20 @@ exports.checkout = async (req, res, next) => {
     if (!cart || cart.items.length === 0) {
       return res.status(400).json({ message: "Cart is empty" });
     }
-    // Reserve stock for all cart items
+    // Decrease stock for all cart items
     for (const item of cart.items) {
       // Find product within the session
-      const product = await Product.findById(item.productId).session(session);
+      const product = await Product.findById(item.productId._id).session(session);
       // If product not found
-      if (!product) throw new Error("Product not found");
-      // Calculate available stock
-      const available = product.stock - product.reservedStock;
-      // If not enough stock
-      if (available < item.quantity) {
-        throw new Error(`Insufficient stock for product "${product.name}"`);
+      if (!product) {
+        throw new Error(`Product "${item.productId.name}" not found`);
       }
-      // Temporarily reserve stock
-      product.reservedStock += item.quantity;
+      // Check if enough stock is available
+      if (product.stock < item.quantity) {
+        throw new Error(`Insufficient stock for product "${product.name}". Available: ${product.stock}, Requested: ${item.quantity}`);
+      }
+      // Decrease stock immediately
+      product.stock -= item.quantity;
       await product.save({ session });
     }
     // Create order items with prices and quantities
@@ -58,17 +58,62 @@ exports.checkout = async (req, res, next) => {
       ],
       { session }
     );
-    // Clear cart after checkout
-    await Cart.findOneAndUpdate({ userId: req.user.id }, { items: [] }, { session });
     // Commit transaction
     await session.commitTransaction();
     session.endSession();
     // Send success response
     res.status(201).json({
       success: true,
-      message: "Order created successfully.",
+      message: "Order created successfully. Please complete payment within 15 minutes.",
       order: order[0],
     });
+    // Configuration
+    // 15 minutes in milliseconds
+    const ORDER_TIMEOUT = 15 * 60 * 1000;
+    // Check every 1 minute (60 seconds)
+    const CHECK_INTERVAL = 60 * 1000;
+    // Store order details for the interval
+    const orderId = order[0]._id;
+    const orderCreatedAt = order[0].createdAt;
+    // Set up interval to check order status every minute
+    const paymentTimeoutInterval = setInterval(async () => {
+      try {
+        // Fetch the latest order status from database
+        const currentOrder = await Order.findById(orderId);
+        // If order doesn't exist anymore, clear interval
+        if (!currentOrder) {
+          clearInterval(paymentTimeoutInterval);
+          return;
+        }
+        // If order is no longer pending (paid or already cancelled), clear interval
+        if (currentOrder.status !== "PENDING_PAYMENT") {
+          clearInterval(paymentTimeoutInterval);
+          return;
+        }
+        // Calculate how much time has elapsed since order creation
+        const timeElapsed = Date.now() - new Date(orderCreatedAt).getTime();
+        const minutesElapsed = Math.floor(timeElapsed / 60000);
+        // Check if 15 minutes have passed
+        if (timeElapsed >= ORDER_TIMEOUT) {
+          // Restore stock for all items in the order
+          for (const item of currentOrder.items) {
+            const updatedProduct = await Product.findByIdAndUpdate(
+              item.productId,
+              { $inc: { stock: item.quantity } },
+              { new: true }
+            );
+          }
+          // Update order status to CANCELLED
+          currentOrder.status = "CANCELLED";
+          await currentOrder.save();
+          // Clear the interval after cancellation
+          clearInterval(paymentTimeoutInterval);
+        }
+      } catch (error) {
+        // Clear interval on error to prevent memory leaks
+        clearInterval(paymentTimeoutInterval);
+      }
+    }, CHECK_INTERVAL);
   } catch (err) {
     // Rollback on error
     await session.abortTransaction();
@@ -95,16 +140,12 @@ exports.payForOrder = async (req, res, next) => {
       // Update order status to PAID
       order.status = "PAID";
       await order.save({ session });
-      // Adjust stock
-      for (const item of order.items) {
-        await Product.findByIdAndUpdate(
-          item.productId,
-          {
-            $inc: { stock: -item.quantity, reservedStock: -item.quantity },
-          },
-          { session }
-        );
-      }
+      // Clear cart after successful payment
+      await Cart.findOneAndUpdate(
+        { userId: req.user.id },
+        { items: [] },
+        { session }
+      )
       // Commit transaction
       await session.commitTransaction();
       session.endSession();
@@ -163,37 +204,6 @@ exports.getOrderById = async (req, res, next) => {
       return res.status(404).json({ success: false, message: "Order not found" });
     // Return order details
     res.status(200).json({ success: true, order });
-  } catch (err) {
-    next(err);
-  }
-};
-// Cancel unpaid order
-exports.cancelUnpaidOrder = async (req, res, next) => {
-  try {
-    // Get order ID from params
-    const { id } = req.params;
-    // Find user's order
-    const order = await Order.findOne({ _id: id, userId: req.user.id });
-    // If order not found
-    if (!order) return res.status(404).json({ message: "Order not found" });
-    // Allow cancel only for pending orders
-    if (order.status !== "PENDING_PAYMENT")
-      return res.status(400).json({ message: "Only pending orders can be cancelled" });
-    // Release reserved stock for cancelled items
-    for (const item of order.items) {
-      await Product.findByIdAndUpdate(item.productId, {
-        $inc: { reservedStock: -item.quantity },
-      });
-    }
-    // Update order status to CANCELLED
-    order.status = "CANCELLED";
-    await order.save();
-    // Send success response
-    res.status(200).json({
-      success: true,
-      message: "Order cancelled and stock released.",
-      order,
-    });
   } catch (err) {
     next(err);
   }

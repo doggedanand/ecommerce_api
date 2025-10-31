@@ -9,8 +9,7 @@ const {
   checkout,
   payForOrder,
   getUserOrders,
-  getOrderById,
-  cancelUnpaidOrder
+  getOrderById
 } = require("./order_controller");
 // Define user-only order routes
 // Create a new order from cart
@@ -21,7 +20,5 @@ router.post("/:id/pay", protect, userOnly, payForOrder);
 router.get("/", protect, userOnly, getUserOrders);
 // Get details of a specific order
 router.get("/:id", protect, userOnly, getOrderById);
-// Cancel an unpaid order
-router.patch("/:id/cancel", protect, cancelUnpaidOrder);
 // Export router
 module.exports = router;
